@@ -1,4 +1,8 @@
-"""판단 한 번의 흐름: 중단 스위치 → (모의 응답) → content 조회 → 세기 → 표 판정 → Gemini 1회 → 출력 검사.
+"""판단 한 번의 흐름: 중단 스위치 → (모의 응답) → content 조회 → 세기 → 표 판정 → (표가 정하지 않았으면)
+Gemini 1회 → 출력 검사.
+
+표가 행동과 후보를 하나로 정하면 Gemini를 부르지 않는다. 그래서 하루 호출 상한도 쓰지 않고,
+응답에 metadata.execution이 없다(2026-12-11 결정).
 
 유효한 요청을 받았지만 판단을 마치지 못하면 action NONE과 reasonCode로 돌려준다(HTTP 200).
 같은 방문의 중복은 chat이 막는다. 이 서비스는 이전 판단을 저장하지 않는다.
@@ -12,7 +16,7 @@ from fastapi import FastAPI
 
 from app import content, counting, mock, table
 from app.config import Settings
-from app.counting import PersonCount
+from app.counting import Counts, PersonCount
 from app.genai import GenAIError, generate_json
 from app.prompt import OUTPUT_SCHEMA, PROMPT_VERSION, check_output, system_prompt
 from app.schemas import DwellJudgmentRequest
@@ -21,6 +25,14 @@ logger = logging.getLogger("agent.judgment")
 
 # 임시(사용자 확인 전): 내부 마감 가운데 content 조회에 쓸 수 있는 시간(초). 나머지는 Gemini 몫이다.
 CONTENT_BUDGET_SECONDS = 2.0
+
+
+def keyword_of(counts: Counts, key: str) -> dict:
+    """키워드 글자는 LLM이 쓰지 않는다. 코드가 후보의 번호로 찾아서 붙인다."""
+    picked = counts.candidate(key)
+    if isinstance(picked, PersonCount):
+        return {"type": "PERSON", "name": picked.name, "personId": picked.person_id}
+    return {"type": "GENRE", "name": picked.name}
 
 
 async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest, request_id: str) -> dict:
@@ -88,9 +100,15 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
         tableDetermined=verdict.determined,
         tableSituation=verdict.situation,
         tableAction=verdict.action,
+        decidedBy="TABLE" if verdict.answers_alone else "LLM",
     )
 
-    # 표가 분명히 답하는 경우에도 지금은 LLM을 부른다(부르지 않을지는 정해지지 않았다).
+    if verdict.answers_alone:
+        if verdict.action == "NONE":
+            return respond("NONE", "JUDGED")
+        (key,) = verdict.allowed_keys
+        return respond("RECOMMEND", "JUDGED", keyword_of(counts, key))
+
     try:
         output, execution = await generate_json(
             app,
@@ -111,10 +129,4 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
     if judgment.action == "NONE":
         return respond("NONE", "JUDGED", execution=execution)
 
-    # 키워드 글자는 LLM이 쓰지 않는다. 코드가 후보의 번호로 찾아서 붙인다.
-    picked = counts.candidate(judgment.pick)
-    if isinstance(picked, PersonCount):
-        keyword = {"type": "PERSON", "name": picked.name, "personId": picked.person_id}
-    else:
-        keyword = {"type": "GENRE", "name": picked.name}
-    return respond("RECOMMEND", "JUDGED", keyword, execution)
+    return respond("RECOMMEND", "JUDGED", keyword_of(counts, judgment.pick), execution)

@@ -20,8 +20,34 @@ PERSON = {
 }
 
 
+# 표가 정하지 않는 요청: 같은 인물을 2번 눌렀지만 검색만 4번 했다(①과 ⑥). Gemini를 부른다.
+OPEN = {"openedContents": [], "clickedPeople": [{"personId": "123", "count": 2}], "searchCount": 4}
+# 표가 "인물로 추천"이라고 정하지만 조건에 맞는 인물이 둘이다. 누구인지는 Gemini가 고른다.
+TWO_PEOPLE = {
+    "openedContents": [],
+    "clickedPeople": [{"personId": "123", "count": 2}, {"personId": "456", "count": 2}],
+    "searchCount": 0,
+}
+# 1위 장르가 둘이다(②도 ④도 아니다). Gemini를 부른다.
+TIE = {"openedContents": [opened(n) for n in (1, 2, 3, 4)], "clickedPeople": [], "searchCount": 1}
+
+
 def thrillers(harness) -> None:
     harness.genres = {content_id(n): ["스릴러", "드라마"] for n in (1, 2, 3)}
+
+
+def open_case(harness) -> None:
+    harness.people = {"123": ("김가람", True)}
+
+
+def two_people(harness) -> None:
+    harness.people = {"123": ("김가람", True), "456": ("이도윤", True)}
+
+
+def tie(harness) -> None:
+    harness.genres = {content_id(n): ["액션", "드라마"] for n in (1, 2)} | {
+        content_id(n): ["코미디"] for n in (3, 4)
+    }
 
 
 # ---- 공통 엔드포인트
@@ -48,8 +74,9 @@ def test_metrics_needs_bearer_token(client, harness, configure):
     assert client.get("/internal/v1/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert client.get("/internal/v1/metrics", headers={"Authorization": METRICS_TOKEN}).status_code == 401
     thrillers(harness)
-    harness.gemini_replies = [(200, {"situation": 2, "action": "RECOMMEND", "pick": "G1"})]
-    client.post(URL, json=THRILLERS, headers=HEADERS)
+    open_case(harness)
+    client.post(URL, json=THRILLERS, headers=HEADERS)  # 표가 답한다. Gemini를 부르지 않는다
+    client.post(URL, json=OPEN, headers=HEADERS)  # Gemini를 한 번 부른다
     response = client.get("/internal/v1/metrics", headers={"Authorization": f"Bearer {METRICS_TOKEN}"})
     assert response.status_code == 200
     assert 'agent_judgments_total{action="RECOMMEND",reason="JUDGED",keyword="GENRE"} 1' in response.text
@@ -203,9 +230,8 @@ def test_mock_mode_returns_fixed_answers(client, harness, configure):
 # ---- 실제 판단
 
 
-def test_genre_recommendation(client, harness):
+def test_genre_recommendation_by_the_table_does_not_call_gemini(client, harness, configure):
     thrillers(harness)
-    harness.gemini_replies = [(200, {"situation": 2, "action": "RECOMMEND", "pick": "G1"})]
     response = client.post(URL, json=THRILLERS, headers=HEADERS)
     assert response.status_code == 200
     body = response.json()
@@ -214,19 +240,36 @@ def test_genre_recommendation(client, harness):
     assert body["reasonCode"] == "JUDGED"
     assert body["metadata"]["promptVersion"] == PROMPT_VERSION
     assert body["metadata"]["modelVersion"] == "gemini-3.1-flash-lite"
+    # 표가 답하면 Gemini를 부르지 않으므로 execution이 없고 하루 호출 상한도 쓰지 않는다.
+    assert "execution" not in body["metadata"]
+    assert not harness.gemini_calls
+    assert app.state.call_limit.used == 0
+    # 상한을 넘었어도 표가 답하는 판단은 표대로 돌려준다(2026-12-11 결정).
+    configure(gemini_daily_call_limit=0)
+    limited = client.post(URL, json=THRILLERS, headers=HEADERS).json()
+    assert limited["keyword"]["name"] == "스릴러"
+    assert limited["reasonCode"] == "JUDGED"
+    assert "execution" not in limited["metadata"]
+
+
+def test_gemini_gets_only_counted_values(client, harness):
+    tie(harness)
+    harness.gemini_replies = [(200, {"situation": 4, "action": "NONE", "pick": None})]
+    body = client.post(URL, json=TIE, headers=HEADERS).json()
+    assert body["action"] == "NONE" and body["reasonCode"] == "JUDGED"
     execution = body["metadata"]["execution"]
     assert execution["attempts"] == 1 and execution["inputTokens"] == 640 and execution["outputTokens"] == 28
     assert isinstance(execution["latencyMs"], int)
     # LLM 입력에는 센 값만 있다. 드라마는 뺀다. 작품 ID는 넣지 않는다.
     assert harness.llm_input() == {
-        "openedCount": 3,
+        "openedCount": 4,
         "searchCount": 1,
-        "genres": [{"key": "G1", "name": "스릴러", "count": 3}],
+        "genres": [{"key": "G1", "name": "액션", "count": 2}, {"key": "G2", "name": "코미디", "count": 2}],
         "people": [],
     }
     call = harness.gemini_calls[0]
     assert call["generationConfig"]["temperature"] == 0
-    assert "상황 구분표" in call["systemInstruction"]["parts"][0]["text"]
+    assert "관심의 세기" in call["systemInstruction"]["parts"][0]["text"]
     assert all(c.headers["X-Request-Id"] == "test-request-1" for c in harness.content_calls)
 
 
@@ -266,16 +309,15 @@ def test_judged_none_omits_keyword(client, harness):
     body = client.post(URL, json=EMPTY, headers=HEADERS).json()
     assert body["action"] == "NONE" and body["reasonCode"] == "JUDGED"
     assert "keyword" not in body
-    assert body["metadata"]["execution"]["attempts"] == 1
-    assert not harness.content_calls
+    assert "execution" not in body["metadata"]  # 표(⑤)가 답했다
+    assert not harness.content_calls and not harness.gemini_calls
 
 
 def test_missing_work_is_skipped(client, harness):
-    harness.genres = {content_id(n): ["스릴러"] for n in (1, 2)}  # 3번 작품은 404
-    harness.gemini_replies = [(200, {"situation": 2, "action": "RECOMMEND", "pick": "G1"})]
-    body = client.post(URL, json=THRILLERS, headers=HEADERS).json()
-    assert body["keyword"] == {"type": "GENRE", "name": "스릴러"}
-    assert harness.llm_input()["genres"] == [{"key": "G1", "name": "스릴러", "count": 2}]
+    # 1·2번은 액션, 3번은 404, 4번은 코미디. 3번을 건너뛰면 3편 가운데 액션이 2편이라 표(②)가 답한다.
+    harness.genres = {content_id(n): ["액션"] for n in (1, 2)} | {content_id(4): ["코미디"]}
+    body = client.post(URL, json=TIE, headers=HEADERS).json()
+    assert body["keyword"] == {"type": "GENRE", "name": "액션"}
 
 
 # ---- 실패별 reasonCode
@@ -314,55 +356,62 @@ def test_content_broken_body_and_timeout(client, harness):
 
 
 def test_gemini_429_is_retried_then_rate_limited(client, harness):
+    open_case(harness)
     harness.gemini_replies = [(429, None)]
-    body = assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_RATE_LIMITED", True)
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_RATE_LIMITED", True)
     assert body["metadata"]["execution"]["attempts"] == 3
     assert "inputTokens" not in body["metadata"]["execution"]
     assert len(harness.gemini_calls) == 3 and len(harness.sleeps) == 2
 
 
 def test_gemini_recovers_after_a_retry(client, harness):
+    open_case(harness)
     harness.gemini_replies = [(503, None), (200, {"situation": 5, "action": "NONE", "pick": None})]
-    body = client.post(URL, json=EMPTY, headers=HEADERS).json()
+    body = client.post(URL, json=OPEN, headers=HEADERS).json()
     assert body["reasonCode"] == "JUDGED" and body["metadata"]["execution"]["attempts"] == 2
 
 
 def test_gemini_5xx_and_auth_errors_are_llm_failed(client, harness):
+    open_case(harness)
     harness.gemini_replies = [(500, None)]
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
     assert len(harness.gemini_calls) == 3
     harness.gemini_calls.clear()
     harness.gemini_replies = [(403, None)]
-    body = assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
     assert body["metadata"]["execution"]["attempts"] == 1
 
 
 def test_gemini_timeout_and_deadline(client, harness, configure):
+    open_case(harness)
+
     def timeout(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow", request=request)
 
     app.state.genai_transport = httpx.MockTransport(timeout)
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
     # 내부 마감이 재시도 대기보다 짧으면 다시 부르지 않는다.
     configure(judge_timeout_seconds=0.2, retry_base_delay=1.0)
     app.state.genai_transport = httpx.MockTransport(harness.gemini)
     harness.gemini_replies = [(503, None)]
-    body = assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
     assert body["metadata"]["execution"]["attempts"] == 1
 
 
 def test_missing_gemini_key_is_llm_failed_without_execution(client, harness, configure):
+    open_case(harness)
     configure(gemini_api_key="")
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", False)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", False)
 
 
 def test_gemini_envelope_problems_are_llm_failed(client, harness):
+    open_case(harness)
     harness.gemini_replies = [(200, {"candidates": []})]
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
     harness.gemini_replies = [
         (200, {"candidates": [{"finishReason": "SAFETY", "content": {"parts": [{"text": "{}"}]}}]})
     ]
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_FAILED", True)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_FAILED", True)
 
 
 @pytest.mark.parametrize(
@@ -377,39 +426,52 @@ def test_gemini_envelope_problems_are_llm_failed(client, harness):
     ],
 )
 def test_invalid_output(client, harness, reply):
+    open_case(harness)
     harness.gemini_replies = [(200, reply)]
-    body = assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "INVALID_OUTPUT", True)
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "INVALID_OUTPUT", True)
     assert body["metadata"]["execution"]["attempts"] == 1  # 형식 오류는 다시 부르지 않는다
 
 
 def test_output_that_disagrees_with_the_table_is_invalid(client, harness):
-    thrillers(harness)
-    harness.gemini_replies = [(200, {"situation": 4, "action": "NONE", "pick": None})]
-    assert_none(client.post(URL, json=THRILLERS, headers=HEADERS), "INVALID_OUTPUT", True)
+    # 표는 "인물로 추천"이라고 정했고 누구인지만 Gemini가 고른다. 개입하지 않기는 표와 다르다.
+    two_people(harness)
+    harness.gemini_replies = [(200, {"situation": 1, "action": "NONE", "pick": None})]
+    assert_none(client.post(URL, json=TWO_PEOPLE, headers=HEADERS), "INVALID_OUTPUT", True)
+
+
+def test_gemini_picks_one_of_several_people(client, harness):
+    two_people(harness)
+    harness.gemini_replies = [(200, {"situation": 1, "action": "RECOMMEND", "pick": "P2"})]
+    body = client.post(URL, json=TWO_PEOPLE, headers=HEADERS).json()
+    assert body["keyword"] == {"type": "PERSON", "name": "이도윤", "personId": "456"}
+    assert body["metadata"]["execution"]["attempts"] == 1
 
 
 # ---- 호출 상한
 
 
 def test_daily_call_limit(client, harness, configure):
+    open_case(harness)
     configure(gemini_daily_call_limit=2)
-    assert client.post(URL, json=EMPTY, headers=HEADERS).json()["reasonCode"] == "JUDGED"
-    assert client.post(URL, json=EMPTY, headers=HEADERS).json()["reasonCode"] == "JUDGED"
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
+    assert client.post(URL, json=OPEN, headers=HEADERS).json()["reasonCode"] == "JUDGED"
+    assert client.post(URL, json=OPEN, headers=HEADERS).json()["reasonCode"] == "JUDGED"
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
     assert len(harness.gemini_calls) == 2
 
 
 def test_retries_count_toward_the_limit(client, harness, configure):
+    open_case(harness)
     configure(gemini_daily_call_limit=2)
     harness.gemini_replies = [(429, None)]
-    body = assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "LLM_RATE_LIMITED", True)
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_RATE_LIMITED", True)
     assert body["metadata"]["execution"]["attempts"] == 2
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
 
 
 def test_zero_limit_never_calls(client, harness, configure):
+    open_case(harness)
     configure(gemini_daily_call_limit=0)
-    assert_none(client.post(URL, json=EMPTY, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
+    assert_none(client.post(URL, json=OPEN, headers=HEADERS), "CALL_LIMIT_EXCEEDED", False)
     assert not harness.gemini_calls
 
 
