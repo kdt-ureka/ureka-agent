@@ -246,7 +246,10 @@ def test_genre_recommendation_by_the_table_does_not_call_gemini(client, harness,
     assert app.state.call_limit.used == 0
     # 상한을 넘었어도 표가 답하는 판단은 표대로 돌려준다(2026-12-11 결정).
     configure(gemini_daily_call_limit=0)
-    assert client.post(URL, json=THRILLERS, headers=HEADERS).json()["keyword"]["name"] == "스릴러"
+    limited = client.post(URL, json=THRILLERS, headers=HEADERS).json()
+    assert limited["keyword"]["name"] == "스릴러"
+    assert limited["reasonCode"] == "JUDGED"
+    assert "execution" not in limited["metadata"]
 
 
 def test_gemini_gets_only_counted_values(client, harness):
