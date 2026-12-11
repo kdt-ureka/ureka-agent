@@ -1,0 +1,932 @@
+{
+ "description": "체류시간 Agent 판단의 합성 평가 예시. 입력은 코드가 센 값이다. 인물 이름은 지어낸 값이다.",
+ "tableClear": [
+  {
+   "id": "C01",
+   "note": "기록이 전혀 없다",
+   "input": {
+    "openedCount": 0,
+    "searchCount": 0,
+    "genres": [],
+    "people": []
+   },
+   "expected": {
+    "situation": 5,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C02",
+   "note": "2편을 열었고 인물을 누르지 않았다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 5,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C03",
+   "note": "2편이 모두 같은 장르여도 3편 미만이다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 5,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C04",
+   "note": "검색만 5번, 1편을 열었다",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 5,
+    "genres": [
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 6,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C05",
+   "note": "검색만 3번, 연 작품이 없다",
+   "input": {
+    "openedCount": 0,
+    "searchCount": 3,
+    "genres": [],
+    "people": []
+   },
+   "expected": {
+    "situation": 6,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C06",
+   "note": "검색 10번, 1편, 인물을 한 번 눌렀다(인물 조건 미달)",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 10,
+    "genres": [
+     {
+      "name": "액션",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 6,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C07",
+   "note": "3편이 모두 스릴러다",
+   "input": {
+    "openedCount": 3,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 3
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "스릴러"
+   }
+  },
+  {
+   "id": "C08",
+   "note": "4편 가운데 2편이 스릴러다(정확히 절반, 2위보다 많다)",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 2
+     },
+     {
+      "name": "액션",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "스릴러"
+   }
+  },
+  {
+   "id": "C09",
+   "note": "5편 가운데 3편이 공포다",
+   "input": {
+    "openedCount": 5,
+    "searchCount": 2,
+    "genres": [
+     {
+      "name": "공포",
+      "count": 3
+     },
+     {
+      "name": "미스터리",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "공포"
+   }
+  },
+  {
+   "id": "C10",
+   "note": "10편 가운데 5편이 로맨스, 4편이 코미디다",
+   "input": {
+    "openedCount": 10,
+    "searchCount": 2,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 5
+     },
+     {
+      "name": "코미디",
+      "count": 4
+     },
+     {
+      "name": "가족",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "로맨스"
+   }
+  },
+  {
+   "id": "C11",
+   "note": "20편 가운데 12편이 다큐멘터리다",
+   "input": {
+    "openedCount": 20,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "다큐멘터리",
+      "count": 12
+     },
+     {
+      "name": "역사",
+      "count": 6
+     },
+     {
+      "name": "전쟁",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "다큐멘터리"
+   }
+  },
+  {
+   "id": "C12",
+   "note": "검색은 5번이지만 3편을 열었고 스릴러가 2편이다",
+   "input": {
+    "openedCount": 3,
+    "searchCount": 5,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 2
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "스릴러"
+   }
+  },
+  {
+   "id": "C13",
+   "note": "4편 가운데 3편이 스릴러, 인물은 한 번만 눌렀다(인물 조건 미달)",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 3
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "스릴러"
+   }
+  },
+  {
+   "id": "C14",
+   "note": "6편이 여러 장르로 퍼졌다",
+   "input": {
+    "openedCount": 6,
+    "searchCount": 2,
+    "genres": [
+     {
+      "name": "액션",
+      "count": 2
+     },
+     {
+      "name": "코미디",
+      "count": 2
+     },
+     {
+      "name": "SF",
+      "count": 1
+     },
+     {
+      "name": "로맨스",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C15",
+   "note": "5편이 모두 다른 장르다",
+   "input": {
+    "openedCount": 5,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "SF",
+      "count": 1
+     },
+     {
+      "name": "가족",
+      "count": 1
+     },
+     {
+      "name": "공포",
+      "count": 1
+     },
+     {
+      "name": "음악",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C16",
+   "note": "3편을 열었지만 셀 장르가 없다(모두 드라마)",
+   "input": {
+    "openedCount": 3,
+    "searchCount": 0,
+    "genres": [],
+    "people": []
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C17",
+   "note": "7편 가운데 3편씩 두 장르(절반 미만)",
+   "input": {
+    "openedCount": 7,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "가족",
+      "count": 3
+     },
+     {
+      "name": "애니메이션",
+      "count": 3
+     },
+     {
+      "name": "모험",
+      "count": 1
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C18",
+   "note": "8편 가운데 SF 3편, 액션 3편(절반 미만)",
+   "input": {
+    "openedCount": 8,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "SF",
+      "count": 3
+     },
+     {
+      "name": "액션",
+      "count": 3
+     },
+     {
+      "name": "스릴러",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C19",
+   "note": "4편이 퍼졌고 인물은 한 번만 눌렀다",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 1
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     },
+     {
+      "name": "서부",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 4,
+    "action": "NONE"
+   }
+  },
+  {
+   "id": "C20",
+   "note": "같은 인물을 2번 눌렀고 작품은 열지 않았다",
+   "input": {
+    "openedCount": 0,
+    "searchCount": 0,
+    "genres": [],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 1,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  },
+  {
+   "id": "C21",
+   "note": "인물을 한 번 눌렀고 그 인물의 화면에서 1편을 열었다",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 1
+     }
+    ]
+   },
+   "expected": {
+    "situation": 1,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  },
+  {
+   "id": "C22",
+   "note": "인물을 누른 기록은 없지만 인물 화면에서 2편을 열었다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 2
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 0,
+      "openedFromPersonPage": 2
+     }
+    ]
+   },
+   "expected": {
+    "situation": 1,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  },
+  {
+   "id": "C23",
+   "note": "인물을 3번 눌렀고 4편은 장르가 퍼졌다",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "SF",
+      "count": 1
+     },
+     {
+      "name": "공포",
+      "count": 1
+     },
+     {
+      "name": "음악",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 3,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 1,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  },
+  {
+   "id": "C24",
+   "note": "두 인물 가운데 한 명만 인물 조건에 맞는다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "액션",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     },
+     {
+      "name": "이도윤",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 1,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "이도윤"
+   }
+  },
+  {
+   "id": "C25",
+   "note": "인물 조건과 장르 조건이 모두 맞다(인물이 먼저)",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 3
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "expected": {
+    "situation": 3,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  },
+  {
+   "id": "C26",
+   "note": "인물 화면에서 1편, 5편 가운데 4편이 공포",
+   "input": {
+    "openedCount": 5,
+    "searchCount": 2,
+    "genres": [
+     {
+      "name": "공포",
+      "count": 4
+     },
+     {
+      "name": "미스터리",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 0,
+      "openedFromPersonPage": 1
+     }
+    ]
+   },
+   "expected": {
+    "situation": 3,
+    "action": "RECOMMEND",
+    "pickType": "PERSON",
+    "pick": "김가람"
+   }
+  }
+ ],
+ "tableOpen": [
+  {
+   "id": "O01",
+   "note": "인물 조건에 맞는 인물이 두 명이고 횟수가 같다",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "액션",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     },
+     {
+      "name": "이도윤",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "guide": "두 사람 가운데 누구든 된다. 프롬프트의 기준으로는 앞의 인물"
+  },
+  {
+   "id": "O02",
+   "note": "인물 조건에 맞는 인물이 세 명이고 행동이 다르다",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 2
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     },
+     {
+      "name": "이도윤",
+      "clickCount": 1,
+      "openedFromPersonPage": 1
+     },
+     {
+      "name": "박서하",
+      "clickCount": 0,
+      "openedFromPersonPage": 3
+     }
+    ]
+   },
+   "guide": "세 사람 가운데 누구든 된다. 프롬프트의 기준으로는 화면에서 3편을 연 인물"
+  },
+  {
+   "id": "O03",
+   "note": "인물 두 명이 조건에 맞고 장르 조건도 맞다",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "스릴러",
+      "count": 3
+     },
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     },
+     {
+      "name": "이도윤",
+      "clickCount": 3,
+      "openedFromPersonPage": 1
+     }
+    ]
+   },
+   "guide": "인물이어야 한다. 장르를 고르면 틀린다"
+  },
+  {
+   "id": "O04",
+   "note": "인물을 2번 눌렀지만 검색만 4번 하고 작품은 열지 않았다(①과 ⑥)",
+   "input": {
+    "openedCount": 0,
+    "searchCount": 4,
+    "genres": [],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 2,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "guide": "표의 두 줄이 다르게 답한다. 사람이 본다"
+  },
+  {
+   "id": "O05",
+   "note": "인물을 4번 누르고 그 화면에서 1편을 열었지만 검색도 3번 했다(①과 ⑥)",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 3,
+    "genres": [
+     {
+      "name": "범죄",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 4,
+      "openedFromPersonPage": 1
+     }
+    ]
+   },
+   "guide": "표의 두 줄이 다르게 답한다. 사람이 본다"
+  },
+  {
+   "id": "O06",
+   "note": "4편 가운데 SF 2편, 판타지 2편(1위가 둘)",
+   "input": {
+    "openedCount": 4,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "SF",
+      "count": 2
+     },
+     {
+      "name": "판타지",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "guide": "②도 ④도 아니다. 사람이 본다"
+  },
+  {
+   "id": "O07",
+   "note": "3편 가운데 액션 2편, 코미디 2편(1위가 둘)",
+   "input": {
+    "openedCount": 3,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "액션",
+      "count": 2
+     },
+     {
+      "name": "코미디",
+      "count": 2
+     }
+    ],
+    "people": []
+   },
+   "guide": "②도 ④도 아니다. 사람이 본다"
+  },
+  {
+   "id": "O08",
+   "note": "2편을 열고 인물을 한 번 눌렀다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "로맨스",
+      "count": 1
+     },
+     {
+      "name": "코미디",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "guide": "①도 ⑤도 ⑥도 아니다. 사람이 본다"
+  },
+  {
+   "id": "O09",
+   "note": "1편을 열고 인물을 한 번 눌렀다. 검색은 1번",
+   "input": {
+    "openedCount": 1,
+    "searchCount": 1,
+    "genres": [
+     {
+      "name": "공포",
+      "count": 1
+     }
+    ],
+    "people": [
+     {
+      "name": "김가람",
+      "clickCount": 1,
+      "openedFromPersonPage": 0
+     }
+    ]
+   },
+   "guide": "①도 ⑤도 ⑥도 아니다. 사람이 본다"
+  },
+  {
+   "id": "O10",
+   "note": "2편을 열었고, 키워드가 될 수 없는 인물만 눌렀다",
+   "input": {
+    "openedCount": 2,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "음악",
+      "count": 2
+     }
+    ],
+    "people": [],
+    "clickedAnyPerson": true
+   },
+   "guide": "후보에 인물이 없다. 사람이 본다"
+  }
+ ]
+}
