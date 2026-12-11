@@ -1,0 +1,79 @@
+"""코드가 센 값으로 상황 구분표(이슈 121)의 어느 줄인지 정한다.
+
+표가 분명히 답하는 경우에는 LLM의 출력이 표와 같아야 하고, 표가 정하지 않은 경우에만 LLM의 판단을
+받아들인다(2026-12-11 결정). 숫자 기준은 임시값이며 사용성 테스트 뒤에 다시 본다.
+
+| 상황 | 조건 | 행동 |
+| ① | 같은 인물을 2번 이상 눌렀거나, 인물 화면에서 작품을 1편 이상 열었다 | 인물로 추천 |
+| ② | 작품을 3편 이상 열었고, 한 장르가 그 절반 이상이며 2위보다 많다 | 장르로 추천 |
+| ③ | ①과 ②가 모두 맞다 | 인물로 추천 |
+| ④ | 3편 이상 열었지만 절반을 넘는 장르가 없다 | 개입하지 않기 |
+| ⑤ | 연 작품이 2편 이하이고 누른 인물이 없다 | 개입하지 않기 |
+| ⑥ | 검색은 3번 이상인데 연 작품이 1편 이하다 | 개입하지 않기 |
+
+표가 정하지 않은 경우(이 파일이 정한 목록. 사용자 확인 전):
+1. ①·③에서 조건에 맞는 인물이 여러 명이다 → 인물로 추천하는 것은 표가 정하고, 누구인지는 LLM이 고른다.
+2. ①과 ⑥이 함께 맞다(인물은 좁혀졌는데 검색만 반복했다) → 두 줄의 행동이 다르다.
+3. 3편 이상 열었고 절반 이상인 장르가 있지만 1위가 둘 이상이다 → ②도 ④도 아니다.
+4. 2편 이하를 열었고 인물을 눌렀지만 ①과 ⑥의 어느 조건에도 맞지 않는다.
+"""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from app.counting import Counts
+
+PERSON_MIN_CLICKS = 2
+PERSON_MIN_OPENED_FROM_PAGE = 1
+GENRE_MIN_OPENED = 3
+FEW_OPENED_MAX = 2
+SEARCH_ONLY_MIN_SEARCHES = 3
+SEARCH_ONLY_MAX_OPENED = 1
+
+
+@dataclass(frozen=True)
+class Verdict:
+    # 표가 행동을 정했는가. 거짓이면 LLM의 판단을 받아들인다.
+    determined: bool
+    # 표의 줄 번호(1~6). 표가 정하지 않았으면 None. ⑤와 ⑥이 함께 맞으면 ⑥을 적는다(행동은 같다).
+    situation: int | None = None
+    action: Literal["RECOMMEND", "NONE"] | None = None
+    pick_type: Literal["PERSON", "GENRE"] | None = None
+    # RECOMMEND일 때 표의 조건에 맞는 후보의 key. LLM의 pick은 이 가운데 하나여야 한다.
+    allowed_keys: frozenset[str] = frozenset()
+
+
+UNDETERMINED = Verdict(determined=False)
+
+
+def decide(counts: Counts) -> Verdict:
+    people = frozenset(
+        p.key
+        for p in counts.people
+        if p.click_count >= PERSON_MIN_CLICKS or p.opened_from_person_page >= PERSON_MIN_OPENED_FROM_PAGE
+    )
+    top = counts.genres[0] if counts.genres else None
+    second = counts.genres[1].count if len(counts.genres) > 1 else 0
+    enough_opened = counts.opened_count >= GENRE_MIN_OPENED
+    # "절반 이상"은 정수로 비교한다.
+    top_is_half = top is not None and top.count * 2 >= counts.opened_count
+    genre = enough_opened and top_is_half and top.count > second
+    search_only = (
+        counts.search_count >= SEARCH_ONLY_MIN_SEARCHES and counts.opened_count <= SEARCH_ONLY_MAX_OPENED
+    )
+
+    if people:
+        if search_only:
+            return UNDETERMINED
+        return Verdict(True, 3 if genre else 1, "RECOMMEND", "PERSON", people)
+    if genre:
+        return Verdict(True, 2, "RECOMMEND", "GENRE", frozenset({top.key}))
+    if enough_opened:
+        if top_is_half:
+            return UNDETERMINED
+        return Verdict(True, 4, "NONE")
+    if search_only:
+        return Verdict(True, 6, "NONE")
+    if counts.opened_count <= FEW_OPENED_MAX and not counts.clicked_any_person:
+        return Verdict(True, 5, "NONE")
+    return UNDETERMINED
