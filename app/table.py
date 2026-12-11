@@ -1,7 +1,7 @@
 """코드가 센 값으로 상황 구분표(이슈 121)의 어느 줄인지 정한다.
 
-표가 분명히 답하는 경우에는 LLM의 출력이 표와 같아야 하고, 표가 정하지 않은 경우에만 LLM의 판단을
-받아들인다(2026-12-11 결정). 숫자 기준은 임시값이며 사용성 테스트 뒤에 다시 본다.
+표가 행동과 후보를 하나로 정하면 LLM을 부르지 않고 표의 답을 쓴다(2026-12-11 결정, v04-base 평가 근거).
+LLM은 표가 정하지 않은 경우에만 부른다. 숫자 기준은 임시값이며 사용성 테스트 뒤에 다시 본다.
 
 | 상황 | 조건 | 행동 |
 | ① | 같은 인물을 2번 이상 눌렀거나, 인물 화면에서 작품을 1편 이상 열었다 | 인물로 추천 |
@@ -41,6 +41,14 @@ class Verdict:
     pick_type: Literal["PERSON", "GENRE"] | None = None
     # RECOMMEND일 때 표의 조건에 맞는 후보의 key. LLM의 pick은 이 가운데 하나여야 한다.
     allowed_keys: frozenset[str] = frozenset()
+
+    @property
+    def answers_alone(self) -> bool:
+        """표만으로 답이 하나로 정해지는가. 참이면 LLM을 부르지 않는다.
+
+        표가 "인물로 추천"이라고 정해도 조건에 맞는 인물이 여럿이면 누구인지는 LLM이 고른다.
+        """
+        return self.determined and (self.action == "NONE" or len(self.allowed_keys) == 1)
 
 
 UNDETERMINED = Verdict(determined=False)
