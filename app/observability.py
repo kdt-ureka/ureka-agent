@@ -62,6 +62,9 @@ def install_observability(app: FastAPI) -> None:
         lines = ["# TYPE agent_requests_total counter"]
         for group, total in sorted(data.requests.items()):
             lines.append(f'agent_requests_total{{status="{group}"}} {total}')
+        # 지표 하나의 줄은 TYPE 줄 아래에 모아 둔다(Prometheus 텍스트 형식).
+        lines.append("# TYPE agent_request_duration_seconds_sum counter")
+        for group in sorted(data.requests):
             lines.append(f'agent_request_duration_seconds_sum{{status="{group}"}} {data.seconds[group]}')
         lines.append("# TYPE agent_judgments_total counter")
         for (action, reason, keyword_type), total in sorted(data.judgments.items()):
