@@ -18,7 +18,7 @@ from app import content, counting, mock, table
 from app.config import Settings
 from app.counting import Counts, PersonCount
 from app.genai import GenAIError, generate_json
-from app.prompt import OUTPUT_SCHEMA, PROMPT_VERSION, check_output, system_prompt
+from app.prompt import OUTPUT_SCHEMA, PROMPT_VERSION, check_output, system_prompt, user_input
 from app.schemas import DwellJudgmentRequest
 
 logger = logging.getLogger("agent.judgment")
@@ -114,7 +114,7 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
             app,
             settings,
             system_prompt(),
-            json.dumps(counts.llm_input(), ensure_ascii=False, separators=(",", ":")),
+            user_input(PROMPT_VERSION, counts),
             OUTPUT_SCHEMA,
             deadline,
             app.state.call_limit.acquire,

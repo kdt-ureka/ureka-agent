@@ -5,6 +5,7 @@
 """
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass
 from functools import cache
@@ -55,6 +56,18 @@ def prompt_sha256(version: str) -> str:
 
 def available_versions() -> list[str]:
     return sorted(p.stem for p in PROMPTS_DIR.glob("*.txt") if _VERSION_NAME.fullmatch(p.stem))
+
+
+# 연 순서를 넣기 전의 버전. 평가한 때와 같은 입력을 받아야 하므로 순서를 넣지 않는다.
+_WITHOUT_ORDER = frozenset({"dwell-act-v0.4", "dwell-act-v0.5"})
+
+
+def user_input(version: str, counts: Counts) -> str:
+    """LLM에 넣는 방문 기록. 버전마다 받는 칸이 다르다."""
+    data = counts.llm_input()
+    if version not in _WITHOUT_ORDER:
+        data["openedInOrder"] = counts.opened_in_order
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def system_prompt() -> str:

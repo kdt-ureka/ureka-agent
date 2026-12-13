@@ -14,6 +14,8 @@ class GenreCount:
     key: str
     name: str
     count: int
+    # 그 가운데 검색 결과에서 들어간 작품 수. 1위가 둘 이상일 때만 쓴다(app/table.py). LLM에는 넣지 않는다.
+    opened_from_search: int = 0
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,8 @@ class Counts:
     people: tuple[PersonCount, ...]
     # 검색 결과에서 누른 인물이 한 명이라도 있는가. 키워드가 될 수 없는 인물도 포함한다(상황 ⑤의 조건).
     clicked_any_person: bool
+    # 연 순서대로(오래된 것부터) 작품마다 붙은 장르의 key. 표의 동률 규칙과 프롬프트 v0.6이 쓴다.
+    opened_in_order: tuple[tuple[str, ...], ...] = ()
 
     def llm_input(self) -> dict:
         """LLM에 넣는 값. 작품 ID, 인물 ID, 작품 제목은 넣지 않는다."""
@@ -86,13 +90,20 @@ def count(
     """
     opened = recent_opened(request)
 
+    names_in_order = [countable_genres(genre_names.get(item.contentId, [])) for item in opened]
     genre_counts: dict[str, int] = {}
-    for item in opened:
-        for name in countable_genres(genre_names.get(item.contentId, [])):
+    from_search: dict[str, int] = {}
+    for item, names in zip(opened, names_in_order, strict=True):
+        for name in names:
             genre_counts[name] = genre_counts.get(name, 0) + 1
+            if item.source == "SEARCH":
+                from_search[name] = from_search.get(name, 0) + 1
     # 많은 순서, 같으면 이름 순서. 순서가 정해져 있어야 같은 기록에 같은 번호가 붙는다.
     ordered = sorted(genre_counts.items(), key=lambda pair: (-pair[1], pair[0]))
-    genres = tuple(GenreCount(f"G{i}", name, n) for i, (name, n) in enumerate(ordered, start=1))
+    genres = tuple(
+        GenreCount(f"G{i}", name, n, from_search.get(name, 0)) for i, (name, n) in enumerate(ordered, start=1)
+    )
+    key_of = {g.name: g.key for g in genres}
 
     clicks = {p.personId: p.count for p in request.clickedPeople}
     from_page: dict[str, int] = {}
@@ -122,4 +133,5 @@ def count(
         genres=genres,
         people=tuple(candidates),
         clicked_any_person=bool(request.clickedPeople),
+        opened_in_order=tuple(tuple(key_of[name] for name in names) for names in names_in_order),
     )

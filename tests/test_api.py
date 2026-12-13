@@ -28,7 +28,7 @@ TWO_PEOPLE = {
     "clickedPeople": [{"personId": "123", "count": 2}, {"personId": "456", "count": 2}],
     "searchCount": 0,
 }
-# 1위 장르가 둘이다(②도 ④도 아니다). Gemini를 부른다.
+# 1위 장르가 둘이다. 표의 동률 규칙이 최근에 연 장르로 정하므로 Gemini를 부르지 않는다.
 TIE = {"openedContents": [opened(n) for n in (1, 2, 3, 4)], "clickedPeople": [], "searchCount": 1}
 
 
@@ -252,20 +252,33 @@ def test_genre_recommendation_by_the_table_does_not_call_gemini(client, harness,
     assert "execution" not in limited["metadata"]
 
 
-def test_gemini_gets_only_counted_values(client, harness):
+def test_genre_tie_is_decided_without_gemini(client, harness):
     tie(harness)
-    harness.gemini_replies = [(200, {"situation": 4, "action": "NONE", "pick": None})]
     body = client.post(URL, json=TIE, headers=HEADERS).json()
-    assert body["action"] == "NONE" and body["reasonCode"] == "JUDGED"
+    assert body["keyword"] == {"type": "GENRE", "name": "코미디"}
+    assert "execution" not in body["metadata"]
+    assert not harness.gemini_calls
+
+
+def test_gemini_gets_only_counted_values(client, harness):
+    two_people(harness)
+    harness.genres = {content_id(1): ["액션", "드라마"], content_id(2): ["코미디"]}
+    harness.gemini_replies = [(200, {"situation": 1, "action": "RECOMMEND", "pick": "P1"})]
+    request = TWO_PEOPLE | {"openedContents": [opened(1, "SEARCH"), opened(2)], "searchCount": 1}
+    body = client.post(URL, json=request, headers=HEADERS).json()
+    assert body["action"] == "RECOMMEND" and body["reasonCode"] == "JUDGED"
     execution = body["metadata"]["execution"]
     assert execution["attempts"] == 1 and execution["inputTokens"] == 640 and execution["outputTokens"] == 28
     assert isinstance(execution["latencyMs"], int)
     # LLM 입력에는 센 값만 있다. 드라마는 뺀다. 작품 ID는 넣지 않는다.
     assert harness.llm_input() == {
-        "openedCount": 4,
+        "openedCount": 2,
         "searchCount": 1,
-        "genres": [{"key": "G1", "name": "액션", "count": 2}, {"key": "G2", "name": "코미디", "count": 2}],
-        "people": [],
+        "genres": [{"key": "G1", "name": "액션", "count": 1}, {"key": "G2", "name": "코미디", "count": 1}],
+        "people": [
+            {"key": "P1", "name": "김가람", "clickCount": 2, "openedFromPersonPage": 0},
+            {"key": "P2", "name": "이도윤", "clickCount": 2, "openedFromPersonPage": 0},
+        ],
     }
     call = harness.gemini_calls[0]
     assert call["generationConfig"]["temperature"] == 0
