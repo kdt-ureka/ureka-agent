@@ -35,7 +35,7 @@ from fastapi import FastAPI
 from app.config import Settings
 from app.counting import Counts, GenreCount, PersonCount
 from app.genai import GenAIError, generate_json
-from app.prompt import OUTPUT_SCHEMA, PROMPT_VERSION, check_output, prompt_sha256, prompt_text
+from app.prompt import OUTPUT_SCHEMA, PROMPT_VERSION, check_output, prompt_sha256, prompt_text, user_input
 from app.table import Verdict, decide
 
 ROOT = Path(__file__).parent
@@ -56,15 +56,23 @@ def cases_sha256() -> str:
 def build_counts(case_input: dict) -> Counts:
     ordered = sorted(case_input["genres"], key=lambda item: (-item["count"], item["name"]))
     people = case_input["people"]
+    key_of = {g["name"]: f"G{i}" for i, g in enumerate(ordered, start=1)}
     return Counts(
         opened_count=case_input["openedCount"],
         search_count=case_input["searchCount"],
-        genres=tuple(GenreCount(f"G{i}", g["name"], g["count"]) for i, g in enumerate(ordered, start=1)),
+        genres=tuple(
+            GenreCount(f"G{i}", g["name"], g["count"], g.get("openedFromSearch", 0))
+            for i, g in enumerate(ordered, start=1)
+        ),
         people=tuple(
             PersonCount(f"P{i}", p["name"], str(1000 + i), p["clickCount"], p["openedFromPersonPage"])
             for i, p in enumerate(people, start=1)
         ),
         clicked_any_person=case_input.get("clickedAnyPerson", any(p["clickCount"] > 0 for p in people)),
+        # 예시에 순서가 없으면 비워 둔다. 장르는 이름으로 적는다.
+        opened_in_order=tuple(
+            tuple(key_of[name] for name in names) for names in case_input.get("openedInOrder", [])
+        ),
     )
 
 
@@ -80,14 +88,14 @@ def table_matches(counts: Counts, verdict: Verdict, expected: dict) -> bool:
     return verdict.pick_type == expected["pickType"] and names == {expected["pick"]}
 
 
-async def call(app: FastAPI, settings: Settings, system: str, counts: Counts, verdict: Verdict) -> dict:
+async def call(app: FastAPI, settings: Settings, version: str, counts: Counts, verdict: Verdict) -> dict:
     started = time.monotonic()
     try:
         output, execution = await generate_json(
             app,
             settings,
-            system,
-            json.dumps(counts.llm_input(), ensure_ascii=False, separators=(",", ":")),
+            prompt_text(version),
+            user_input(version, counts),
             OUTPUT_SCHEMA,
             started + settings.judge_timeout_seconds,
             lambda: True,
@@ -138,7 +146,6 @@ async def run_cases(
     dry_run: bool,
     call_llm_for_all: bool = False,
 ) -> list[dict]:
-    system = prompt_text(version)
     rows: list[dict] = []
     for group in ("tableClear", "tableOpen"):
         for case in cases[group]:
@@ -165,7 +172,7 @@ async def run_cases(
             if not dry_run and (call_llm_for_all or not verdict.answers_alone):
                 runs = []
                 for _ in range(repeat):
-                    result = await call(app, settings, system, counts, verdict)
+                    result = await call(app, settings, version, counts, verdict)
                     if group == "tableClear":
                         result.update(score_clear(result, case["expected"]))
                     else:

@@ -4,7 +4,7 @@
 LLM은 표가 정하지 않은 경우에만 부른다. 숫자 기준은 임시값이며 사용성 테스트 뒤에 다시 본다.
 
 | 상황 | 조건 | 행동 |
-| ① | 같은 인물을 2번 이상 눌렀거나, 인물 화면에서 작품을 1편 이상 열었다 | 인물로 추천 |
+| ① | 한 인물에 대한 관심의 세기(누른 횟수 + 그 인물 화면에서 연 작품 수)가 2 이상이다 | 인물로 추천 |
 | ② | 작품을 3편 이상 열었고, 한 장르가 그 절반 이상이며 2위보다 많다 | 장르로 추천 |
 | ③ | ①과 ②가 모두 맞다 | 인물로 추천 |
 | ④ | 3편 이상 열었지만 절반을 넘는 장르가 없다 | 개입하지 않기 |
@@ -14,8 +14,13 @@ LLM은 표가 정하지 않은 경우에만 부른다. 숫자 기준은 임시�
 표가 정하지 않은 경우(이 파일이 정한 목록. 사용자 확인 전):
 1. ①·③에서 조건에 맞는 인물이 여러 명이다 → 인물로 추천하는 것은 표가 정하고, 누구인지는 LLM이 고른다.
 2. ①과 ⑥이 함께 맞다(인물은 좁혀졌는데 검색만 반복했다) → 두 줄의 행동이 다르다.
-3. 3편 이상 열었고 절반 이상인 장르가 있지만 1위가 둘 이상이다 → ②도 ④도 아니다.
-4. 2편 이하를 열었고 인물을 눌렀지만 ①과 ⑥의 어느 조건에도 맞지 않는다.
+3. 2편 이하를 열었고 인물을 눌렀지만 ①과 ⑥의 어느 조건에도 맞지 않는다.
+
+3편 이상 열었고 절반 이상인 장르가 있지만 1위가 둘 이상이면 LLM을 부르지 않고 아래 순서로 하나를 정한다
+(2026-12-13 결정).
+1. 검색 결과에서 들어간 작품이 더 많은 장르
+2. 더 최근에 연 작품의 장르. 그 작품에 남은 장르가 모두 붙어 있으면 그 앞의 작품을 본다
+3. 그래도 하나로 정해지지 않으면 개입하지 않는다(④)
 """
 
 from dataclasses import dataclass
@@ -23,8 +28,8 @@ from typing import Literal
 
 from app.counting import Counts
 
-PERSON_MIN_CLICKS = 2
-PERSON_MIN_OPENED_FROM_PAGE = 1
+# 프롬프트(dwell-act-v0.5)의 "관심의 세기" 기준과 같은 값이어야 한다. 다르면 프롬프트대로 낸 답을 출력 검사가 버린다.
+PERSON_MIN_INTEREST = 2
 GENRE_MIN_OPENED = 3
 FEW_OPENED_MAX = 2
 SEARCH_ONLY_MIN_SEARCHES = 3
@@ -54,11 +59,21 @@ class Verdict:
 UNDETERMINED = Verdict(determined=False)
 
 
+def break_genre_tie(counts: Counts) -> str | None:
+    """편수가 같은 1위 장르 가운데 하나를 정해 key를 돌려준다. 정할 근거가 없으면 None이다."""
+    tied = [g for g in counts.genres if g.count == counts.genres[0].count]
+    most_searched = max(g.opened_from_search for g in tied)
+    left = {g.key for g in tied if g.opened_from_search == most_searched}
+    for keys in reversed(counts.opened_in_order):
+        if len(left) == 1:
+            break
+        left = left.intersection(keys) or left
+    return left.pop() if len(left) == 1 else None
+
+
 def decide(counts: Counts) -> Verdict:
     people = frozenset(
-        p.key
-        for p in counts.people
-        if p.click_count >= PERSON_MIN_CLICKS or p.opened_from_person_page >= PERSON_MIN_OPENED_FROM_PAGE
+        p.key for p in counts.people if p.click_count + p.opened_from_person_page >= PERSON_MIN_INTEREST
     )
     top = counts.genres[0] if counts.genres else None
     second = counts.genres[1].count if len(counts.genres) > 1 else 0
@@ -77,8 +92,9 @@ def decide(counts: Counts) -> Verdict:
     if genre:
         return Verdict(True, 2, "RECOMMEND", "GENRE", frozenset({top.key}))
     if enough_opened:
-        if top_is_half:
-            return UNDETERMINED
+        picked = break_genre_tie(counts) if top_is_half else None
+        if picked is not None:
+            return Verdict(True, 2, "RECOMMEND", "GENRE", frozenset({picked}))
         return Verdict(True, 4, "NONE")
     if search_only:
         return Verdict(True, 6, "NONE")

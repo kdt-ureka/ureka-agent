@@ -1,8 +1,10 @@
+import json
+
 import pytest
 
 from app import genres
 from app.counting import Counts, GenreCount, PersonCount, count
-from app.prompt import check_output
+from app.prompt import check_output, user_input
 from app.schemas import DwellJudgmentRequest
 from app.table import decide
 from eval.run import build_counts, load_cases, table_matches
@@ -81,6 +83,14 @@ def test_count_builds_llm_input():
         "genres": [{"key": "G1", "name": "스릴러", "count": 2}, {"key": "G2", "name": "액션", "count": 2}],
         "people": [{"key": "P1", "name": "김가람", "clickCount": 2, "openedFromPersonPage": 1}],
     }
+    # 연 순서는 v0.6부터 넣는다. 이전 버전은 평가한 때와 같은 입력을 받는다. 장르를 모르는 작품은 빈 목록이다.
+    assert "openedInOrder" not in json.loads(user_input("dwell-act-v0.5", result))
+    assert json.loads(user_input("dwell-act-v0.6", result))["openedInOrder"] == [
+        ["G1"],
+        ["G1", "G2"],
+        ["G2"],
+        [],
+    ]
     assert result.candidate("P1").person_id == "10"
     assert result.candidate("P2") is None
     assert result.clicked_any_person
@@ -111,8 +121,28 @@ def test_table_leaves_open_cases_to_the_llm(case):
     assert not verdict.determined or len(verdict.allowed_keys) > 1
 
 
-def test_exactly_half_with_a_tie_is_not_decided():
-    assert not decide(counts(4, genre_counts=[("SF", 2), ("판타지", 2)])).determined
+def test_tie_counts_works_opened_from_search_first_then_the_latest_work():
+    request = DwellJudgmentRequest.model_validate(
+        {
+            "openedContents": [opened(1, "SEARCH"), opened(2, "SEARCH"), opened(3), opened(4)],
+            "clickedPeople": [],
+            "searchCount": 1,
+        }
+    )
+    names = {content_id(n): ["스릴러"] if n <= 2 else ["범죄"] for n in range(1, 5)}
+    result = count(request, names, {})
+    assert [(g.name, g.count, g.opened_from_search) for g in result.genres] == [
+        ("범죄", 2, 0),
+        ("스릴러", 2, 2),
+    ]
+    verdict = decide(result)
+    assert [result.candidate(key).name for key in verdict.allowed_keys] == ["스릴러"]
+
+
+def test_tie_without_any_evidence_is_none():
+    # 두 장르가 늘 같은 작품에 붙어 있으면 어느 쪽인지 정할 근거가 없다.
+    verdict = decide(counts(4, genre_counts=[("SF", 2), ("판타지", 2)]))
+    assert (verdict.situation, verdict.action) == (4, "NONE")
 
 
 def test_below_half_is_spread():
@@ -126,12 +156,29 @@ def test_ineligible_click_keeps_few_records_undecided():
     assert decide(counts(2, clicked=False)).situation == 5
 
 
+@pytest.mark.parametrize(
+    ("clicks", "opened_from_page", "matches"),
+    [(2, 0, True), (1, 1, True), (0, 2, True), (1, 0, False), (0, 1, False)],
+)
+def test_person_matches_when_clicks_and_opened_works_add_up_to_two(clicks, opened_from_page, matches):
+    # 프롬프트의 "관심의 세기가 2 이상"과 같은 기준이다.
+    verdict = decide(counts(2, people=[("김가람", clicks, opened_from_page)]))
+    assert (verdict.action == "RECOMMEND") is matches
+
+
+def test_two_people_with_one_opened_work_each_do_not_force_a_person():
+    # 예전 기준에서는 표가 인물 추천을 정해서, 프롬프트대로 낸 "개입하지 않기"를 출력 검사가 버렸다.
+    weak = counts(2, people=[("김가람", 0, 1), ("이도윤", 0, 1)], clicked=False)
+    verdict = decide(weak)
+    assert (verdict.situation, verdict.action) == (5, "NONE")
+
+
 # ---- 출력 검사
 
 
 PERSON = counts(1, people=[("김가람", 2, 0), ("이도윤", 1, 0)], genre_counts=[("액션", 1)])
 GENRE = counts(4, genre_counts=[("스릴러", 3), ("범죄", 1)])
-OPEN = counts(4, genre_counts=[("SF", 2), ("판타지", 2)])
+OPEN = counts(2, genre_counts=[("SF", 1), ("판타지", 1)], clicked=True)
 
 
 @pytest.mark.parametrize(
@@ -186,7 +233,7 @@ def test_open_case_accepts_the_llm_judgment(output):
 
 
 def test_several_matching_people_lets_the_llm_choose_among_them():
-    several = counts(1, people=[("김가람", 2, 0), ("이도윤", 0, 1), ("박서하", 1, 0)])
+    several = counts(1, people=[("김가람", 2, 0), ("이도윤", 1, 1), ("박서하", 1, 0)])
     verdict = decide(several)
     assert verdict.allowed_keys == {"P1", "P2"}
     assert check_output({"situation": 1, "action": "RECOMMEND", "pick": "P2"}, several, verdict)
