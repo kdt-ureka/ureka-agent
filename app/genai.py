@@ -30,14 +30,17 @@ class GenAIError(Exception):
 
 
 def retry_delay(attempt: int, base: float, retry_after: str | None) -> float:
-    """재시도 전 대기 시간. 제공자의 Retry-After(초)나 두 배씩 늘린 값을 쓰되 1초를 넘기지 않는다."""
+    """재시도 전 대기 시간. 제공자의 Retry-After(초)는 줄이지 않고 그대로 쓴다. 없으면 두 배씩 늘리되 1초까지만.
+
+    Retry-After가 남은 마감보다 길면 generate_json이 기다리지 않고 끝낸다(알려 준 시간 전에 다시 부르지 않는다).
+    """
     if retry_after is not None:
         try:
             seconds = float(retry_after)
         except ValueError:
             seconds = -1.0
         if math.isfinite(seconds) and seconds >= 0:
-            return min(seconds, MAX_RETRY_DELAY)
+            return seconds
     return min(base * 2 ** (attempt - 1), MAX_RETRY_DELAY)
 
 

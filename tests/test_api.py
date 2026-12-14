@@ -344,6 +344,13 @@ def test_content_people_failure(client, harness):
     assert_none(client.post(URL, json=PERSON, headers=HEADERS), "CONTENT_FAILED", False)
 
 
+def test_content_detail_without_the_content_wrapper_fails(client, harness):
+    # API-CONTENT-002는 data.content 안에 작품을 담는다. 다른 자리의 값은 읽지 않는다.
+    flat = {"data": {"contentId": content_id(1), "genreNames": ["스릴러"]}, "meta": {}}
+    app.state.content_transport = httpx.MockTransport(lambda request: httpx.Response(200, json=flat))
+    assert_none(client.post(URL, json=THRILLERS, headers=HEADERS), "CONTENT_FAILED", False)
+
+
 def test_content_broken_body_and_timeout(client, harness):
     app.state.content_transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": {}}))
     assert_none(client.post(URL, json=THRILLERS, headers=HEADERS), "CONTENT_FAILED", False)
@@ -362,6 +369,23 @@ def test_gemini_429_is_retried_then_rate_limited(client, harness):
     assert body["metadata"]["execution"]["attempts"] == 3
     assert "inputTokens" not in body["metadata"]["execution"]
     assert len(harness.gemini_calls) == 3 and len(harness.sleeps) == 2
+
+
+def test_retry_after_is_not_shortened(client, harness):
+    open_case(harness)
+    harness.gemini_error_headers = {"Retry-After": "2"}
+    harness.gemini_replies = [(429, None), (200, {"situation": 5, "action": "NONE", "pick": None})]
+    body = client.post(URL, json=OPEN, headers=HEADERS).json()
+    assert body["reasonCode"] == "JUDGED" and harness.sleeps == [2.0]
+
+
+def test_retry_after_longer_than_the_deadline_is_not_retried(client, harness):
+    open_case(harness)
+    harness.gemini_error_headers = {"Retry-After": "30"}
+    harness.gemini_replies = [(429, None)]
+    body = assert_none(client.post(URL, json=OPEN, headers=HEADERS), "LLM_RATE_LIMITED", True)
+    assert body["metadata"]["execution"]["attempts"] == 1
+    assert len(harness.gemini_calls) == 1 and harness.sleeps == []
 
 
 def test_gemini_recovers_after_a_retry(client, harness):
