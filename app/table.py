@@ -17,10 +17,11 @@ LLM은 표가 정하지 않은 경우에만 부른다. 숫자 기준은 임시�
 3. 2편 이하를 열었고 인물을 눌렀지만 ①과 ⑥의 어느 조건에도 맞지 않는다.
 
 3편 이상 열었고 절반 이상인 장르가 있지만 1위가 둘 이상이면 LLM을 부르지 않고 아래 순서로 하나를 정한다
-(2026-12-13 결정).
+(2026-12-13, 2026-12-14 결정).
 1. 검색 결과에서 들어간 작품이 더 많은 장르
 2. 더 최근에 연 작품의 장르. 그 작품에 남은 장르가 모두 붙어 있으면 그 앞의 작품을 본다
-3. 그래도 하나로 정해지지 않으면 개입하지 않는다(④)
+3. 그래도 남은 장르가 둘 이상이고 그 안에 애니메이션이 있으면 애니메이션
+4. 그래도 하나로 정해지지 않으면 개입하지 않는다(④)
 """
 
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ GENRE_MIN_OPENED = 3
 FEW_OPENED_MAX = 2
 SEARCH_ONLY_MIN_SEARCHES = 3
 SEARCH_ONLY_MAX_OPENED = 1
+# 모든 작품에 같은 장르들이 붙어 편수와 순서로 가릴 수 없을 때 먼저 고르는 장르.
+TIE_LAST_RESORT_GENRE = "애니메이션"
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,9 @@ def break_genre_tie(counts: Counts) -> str | None:
         if len(left) == 1:
             break
         left = left.intersection(keys) or left
-    return left.pop() if len(left) == 1 else None
+    if len(left) > 1:
+        left = {g.key for g in tied if g.key in left and g.name == TIE_LAST_RESORT_GENRE}
+    return left.pop() if left else None
 
 
 def decide(counts: Counts) -> Verdict:

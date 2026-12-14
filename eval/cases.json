@@ -1186,6 +1186,45 @@
     "pickType": "GENRE",
     "pick": "스릴러"
    }
+  },
+  {
+   "id": "C29",
+   "note": "3편 모두에 가족과 애니메이션이 붙어 있다(편수와 순서로 가릴 수 없어 애니메이션)",
+   "input": {
+    "openedCount": 3,
+    "searchCount": 0,
+    "genres": [
+     {
+      "name": "가족",
+      "count": 3
+     },
+     {
+      "name": "애니메이션",
+      "count": 3
+     }
+    ],
+    "people": [],
+    "openedInOrder": [
+     [
+      "가족",
+      "애니메이션"
+     ],
+     [
+      "가족",
+      "애니메이션"
+     ],
+     [
+      "가족",
+      "애니메이션"
+     ]
+    ]
+   },
+   "expected": {
+    "situation": 2,
+    "action": "RECOMMEND",
+    "pickType": "GENRE",
+    "pick": "애니메이션"
+   }
   }
  ],
  "tableOpen": [
