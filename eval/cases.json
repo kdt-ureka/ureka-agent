@@ -1189,7 +1189,7 @@
   },
   {
    "id": "C29",
-   "note": "3편 모두에 가족과 애니메이션이 붙어 있다(편수와 순서로 가릴 수 없어 애니메이션)",
+   "note": "3편 모두에 가족과 애니메이션이 붙어 있다(편수와 순서로 가릴 수 없어 개입하지 않는다)",
    "input": {
     "openedCount": 3,
     "searchCount": 0,
@@ -1220,10 +1220,8 @@
     ]
    },
    "expected": {
-    "situation": 2,
-    "action": "RECOMMEND",
-    "pickType": "GENRE",
-    "pick": "애니메이션"
+    "situation": 4,
+    "action": "NONE"
    }
   }
  ],

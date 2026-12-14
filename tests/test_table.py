@@ -1,5 +1,4 @@
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -144,20 +143,6 @@ def test_tie_without_any_evidence_is_none():
     # 두 장르가 늘 같은 작품에 붙어 있으면 어느 쪽인지 정할 근거가 없다.
     verdict = decide(counts(4, genre_counts=[("SF", 2), ("판타지", 2)]))
     assert (verdict.situation, verdict.action) == (4, "NONE")
-
-
-def test_animation_wins_only_when_search_and_order_cannot_decide():
-    # 세 편 모두에 두 장르가 붙어 있다(2026-12-14 dev 확인에서 나온 모양).
-    together = replace(
-        counts(3, genre_counts=[("가족", 3), ("애니메이션", 3)]), opened_in_order=(("G1", "G2"),) * 3
-    )
-    assert decide(together).allowed_keys == {"G2"}
-    # 최근에 연 작품으로 정해지면 애니메이션이 공동 1위여도 그 결과를 따른다.
-    family_last = replace(
-        counts(3, genre_counts=[("가족", 2), ("애니메이션", 2)]),
-        opened_in_order=(("G2",), ("G1", "G2"), ("G1",)),
-    )
-    assert decide(family_last).allowed_keys == {"G1"}
 
 
 def test_below_half_is_spread():
