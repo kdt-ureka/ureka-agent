@@ -37,6 +37,8 @@ class Harness:
         self.gemini_replies: list[tuple[int, object]] = [
             (200, {"situation": 5, "action": "NONE", "pick": None})
         ]
+        # 200이 아닌 Gemini 응답에 붙일 헤더 (Retry-After 시험).
+        self.gemini_error_headers: dict[str, str] = {}
         self.sleeps: list[float] = []
 
     def content(self, request: httpx.Request) -> httpx.Response:
@@ -58,7 +60,7 @@ class Harness:
         if cid not in self.genres:
             return httpx.Response(404, json={"error": {"code": "COMMON_NOT_FOUND"}})
         return httpx.Response(
-            200, json={"data": {"contentId": cid, "genreNames": self.genres[cid]}, "meta": {}}
+            200, json={"data": {"content": {"contentId": cid, "genreNames": self.genres[cid]}}, "meta": {}}
         )
 
     def gemini(self, request: httpx.Request) -> httpx.Response:
@@ -66,7 +68,7 @@ class Harness:
         index = min(len(self.gemini_calls), len(self.gemini_replies)) - 1
         status, reply = self.gemini_replies[index]
         if status != 200:
-            return httpx.Response(status)
+            return httpx.Response(status, headers=self.gemini_error_headers)
         if isinstance(reply, dict) and "candidates" in reply:
             return httpx.Response(200, json=reply)
         text = reply if isinstance(reply, str) else json.dumps(reply)

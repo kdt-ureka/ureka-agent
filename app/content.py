@@ -1,6 +1,6 @@
 """content 조회.
 
-- 열어 본 작품의 장르: 공개 상세 `GET /api/content/v1/contents/{contentId}` (API-CONTENT-002)의 genreNames.
+- 열어 본 작품의 장르: 공개 상세 `GET /api/content/v1/contents/{contentId}` (API-CONTENT-002)의 data.content.genreNames.
   한 편에 한 번씩 동시에 부른다.
 - 누른 인물의 이름: 내부 `GET /internal/v1/people` (INT-CONTENT-006). 한 번에 20명까지.
 
@@ -59,7 +59,7 @@ async def _genre_names(client: httpx.AsyncClient, content_id: str) -> list[str] 
     if response.status_code == 404:
         return None
     response.raise_for_status()
-    names = response.json()["data"]["genreNames"]
+    names = response.json()["data"]["content"]["genreNames"]
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         raise ValueError("genreNames must be a list of strings")
     return names
