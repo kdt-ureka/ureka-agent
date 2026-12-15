@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     agent_enabled: bool = False
     # 켜져 있으면 content와 Gemini를 부르지 않고 정해진 응답을 준다(app/mock.py).
     mock_mode: bool = True
+    # 다른 관심사 버튼의 후보(alternatives)를 응답에 담는다(ureka-docs#204).
+    # 이 필드를 모르는 chat은 응답 전체를 NONE으로 처리한다. 새 수신기를 가진 chat이 배포된 뒤에 켠다.
+    alternatives_enabled: bool = False
 
     generation_model: str = "gemini-3.1-flash-lite"
     # Gemini 시도 횟수(첫 호출 포함). 계약의 "기본 최대 3회·설정 최대 4회". 내부 마감 안에서만 다시 부른다.
