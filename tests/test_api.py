@@ -22,7 +22,7 @@ PERSON = {
 
 # 표가 정하지 않는 요청: 같은 인물을 2번 눌렀지만 검색만 4번 했다(①과 ⑥). Gemini를 부른다.
 OPEN = {"openedContents": [], "clickedPeople": [{"personId": "123", "count": 2}], "searchCount": 4}
-# 표가 "인물로 추천"이라고 정하지만 조건에 맞는 인물이 둘이다. 누구인지는 Gemini가 고른다.
+# 조건에 맞는 인물이 둘이고 관심의 세기가 같다. 표가 더 최근에 누른 인물(앞)을 고르므로 Gemini를 부르지 않는다.
 TWO_PEOPLE = {
     "openedContents": [],
     "clickedPeople": [{"personId": "123", "count": 2}, {"personId": "456", "count": 2}],
@@ -262,9 +262,10 @@ def test_genre_tie_is_decided_without_gemini(client, harness):
 
 def test_gemini_gets_only_counted_values(client, harness):
     two_people(harness)
-    harness.genres = {content_id(1): ["액션", "드라마"], content_id(2): ["코미디"]}
+    harness.genres = {content_id(1): ["액션", "드라마"]}
     harness.gemini_replies = [(200, {"situation": 1, "action": "RECOMMEND", "pick": "P1"})]
-    request = TWO_PEOPLE | {"openedContents": [opened(1, "SEARCH"), opened(2)], "searchCount": 1}
+    # 검색을 3번 했고 1편만 열었다(①과 ⑥). 표가 정하지 않으므로 Gemini를 부른다.
+    request = TWO_PEOPLE | {"openedContents": [opened(1, "SEARCH")], "searchCount": 3}
     body = client.post(URL, json=request, headers=HEADERS).json()
     assert body["action"] == "RECOMMEND" and body["reasonCode"] == "JUDGED"
     execution = body["metadata"]["execution"]
@@ -272,9 +273,9 @@ def test_gemini_gets_only_counted_values(client, harness):
     assert isinstance(execution["latencyMs"], int)
     # LLM 입력에는 센 값만 있다. 드라마는 뺀다. 작품 ID는 넣지 않는다.
     assert harness.llm_input() == {
-        "openedCount": 2,
-        "searchCount": 1,
-        "genres": [{"key": "G1", "name": "액션", "count": 1}, {"key": "G2", "name": "코미디", "count": 1}],
+        "openedCount": 1,
+        "searchCount": 3,
+        "genres": [{"key": "G1", "name": "액션", "count": 1}],
         "people": [
             {"key": "P1", "name": "김가람", "clickCount": 2, "openedFromPersonPage": 0},
             {"key": "P2", "name": "이도윤", "clickCount": 2, "openedFromPersonPage": 0},
@@ -469,19 +470,27 @@ def test_invalid_output(client, harness, reply):
     assert body["metadata"]["execution"]["attempts"] == 1  # 형식 오류는 다시 부르지 않는다
 
 
-def test_output_that_disagrees_with_the_table_is_invalid(client, harness):
-    # 표는 "인물로 추천"이라고 정했고 누구인지만 Gemini가 고른다. 개입하지 않기는 표와 다르다.
+def test_table_picks_the_more_recently_clicked_of_two_equal_people(client, harness):
+    # chat은 누른 횟수가 같으면 최근에 누른 인물을 앞에 둔다(계약).
     two_people(harness)
-    harness.gemini_replies = [(200, {"situation": 1, "action": "NONE", "pick": None})]
-    assert_none(client.post(URL, json=TWO_PEOPLE, headers=HEADERS), "INVALID_OUTPUT", True)
-
-
-def test_gemini_picks_one_of_several_people(client, harness):
-    two_people(harness)
-    harness.gemini_replies = [(200, {"situation": 1, "action": "RECOMMEND", "pick": "P2"})]
     body = client.post(URL, json=TWO_PEOPLE, headers=HEADERS).json()
+    assert body["keyword"] == {"type": "PERSON", "name": "김가람", "personId": "123"}
+    assert "execution" not in body["metadata"]
+    assert not harness.gemini_calls
+
+
+def test_table_picks_the_person_whose_works_were_opened(client, harness):
+    # 관심의 세기는 둘 다 2다. 인물 화면에서 작품을 연 인물이 먼저다.
+    two_people(harness)
+    harness.genres = {content_id(1): ["범죄"]}
+    request = {
+        "openedContents": [opened(1, "PERSON", "456")],
+        "clickedPeople": [{"personId": "123", "count": 2}, {"personId": "456", "count": 1}],
+        "searchCount": 1,
+    }
+    body = client.post(URL, json=request, headers=HEADERS).json()
     assert body["keyword"] == {"type": "PERSON", "name": "이도윤", "personId": "456"}
-    assert body["metadata"]["execution"]["attempts"] == 1
+    assert not harness.gemini_calls
 
 
 # ---- 호출 상한

@@ -56,6 +56,8 @@ def cases_sha256() -> str:
 def build_counts(case_input: dict) -> Counts:
     ordered = sorted(case_input["genres"], key=lambda item: (-item["count"], item["name"]))
     people = case_input["people"]
+    # 예시의 인물 순서를 chat이 보내는 clickedPeople의 순서로 본다. 누르지 않은 인물(clickCount 0)은 자리가 없다.
+    clicked = [p["name"] for p in people if p["clickCount"] > 0]
     key_of = {g["name"]: f"G{i}" for i, g in enumerate(ordered, start=1)}
     return Counts(
         opened_count=case_input["openedCount"],
@@ -65,7 +67,14 @@ def build_counts(case_input: dict) -> Counts:
             for i, g in enumerate(ordered, start=1)
         ),
         people=tuple(
-            PersonCount(f"P{i}", p["name"], str(1000 + i), p["clickCount"], p["openedFromPersonPage"])
+            PersonCount(
+                f"P{i}",
+                p["name"],
+                str(1000 + i),
+                p["clickCount"],
+                p["openedFromPersonPage"],
+                clicked.index(p["name"]) if p["name"] in clicked else None,
+            )
             for i, p in enumerate(people, start=1)
         ),
         clicked_any_person=case_input.get("clickedAnyPerson", any(p["clickCount"] > 0 for p in people)),

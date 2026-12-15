@@ -62,9 +62,17 @@ def available_versions() -> list[str]:
 _WITHOUT_ORDER = frozenset({"dwell-act-v0.4", "dwell-act-v0.5"})
 
 
+# 장르마다 검색 결과에서 연 편수(openedFromSearch)를 넣는 버전. 장르 동점 규칙을 프롬프트가 맡는다.
+_WITH_SEARCH_COUNT = frozenset({"dwell-act-v0.7"})
+
+
 def user_input(version: str, counts: Counts) -> str:
     """LLM에 넣는 방문 기록. 버전마다 받는 칸이 다르다."""
     data = counts.llm_input()
+    if version in _WITH_SEARCH_COUNT:
+        searched = {g.key: g.opened_from_search for g in counts.genres}
+        for genre in data["genres"]:
+            genre["openedFromSearch"] = searched[genre["key"]]
     if version not in _WITHOUT_ORDER:
         data["openedInOrder"] = counts.opened_in_order
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))

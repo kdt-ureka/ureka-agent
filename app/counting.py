@@ -25,6 +25,10 @@ class PersonCount:
     person_id: str
     click_count: int
     opened_from_person_page: int
+    # clickedPeople에서의 자리(0부터). 누르지 않은 인물은 None이다. chat은 누른 횟수가 많은 인물부터 보내고,
+    # 횟수가 같으면 최근에 누른 인물을 앞에 둔다(계약). 그래서 누른 횟수가 같은 인물끼리는 작을수록 최근에 눌렀다.
+    # 인물의 동점 규칙(app/table.py)만 쓴다. LLM에는 넣지 않는다.
+    click_rank: int | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +110,7 @@ def count(
     key_of = {g.name: g.key for g in genres}
 
     clicks = {p.personId: p.count for p in request.clickedPeople}
+    rank = {p.personId: i for i, p in enumerate(request.clickedPeople)}
     from_page: dict[str, int] = {}
     for item in opened:
         if item.personId is not None:
@@ -124,6 +129,7 @@ def count(
                 person_id=person_id,
                 click_count=clicks.get(person_id, 0),
                 opened_from_person_page=from_page.get(person_id, 0),
+                click_rank=rank.get(person_id),
             )
         )
 

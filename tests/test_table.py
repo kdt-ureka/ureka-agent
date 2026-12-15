@@ -14,11 +14,18 @@ CASES = load_cases()
 
 
 def counts(opened_count=0, search=0, genre_counts=(), people=(), clicked=None) -> Counts:
+    # 인물의 순서를 clickedPeople의 순서로 본다. 누르지 않은 인물(누른 횟수 0)은 자리가 없다.
+    ranks = {}
+    for n, c, _ in people:
+        if c > 0:
+            ranks[n] = len(ranks)
     return Counts(
         opened_count=opened_count,
         search_count=search,
         genres=tuple(GenreCount(f"G{i}", n, c) for i, (n, c) in enumerate(genre_counts, start=1)),
-        people=tuple(PersonCount(f"P{i}", n, str(i), c, o) for i, (n, c, o) in enumerate(people, start=1)),
+        people=tuple(
+            PersonCount(f"P{i}", n, str(i), c, o, ranks.get(n)) for i, (n, c, o) in enumerate(people, start=1)
+        ),
         clicked_any_person=bool(people) if clicked is None else clicked,
     )
 
@@ -117,8 +124,7 @@ def test_table_answers_clear_cases(case):
 
 @pytest.mark.parametrize("case", CASES["tableOpen"], ids=lambda case: case["id"])
 def test_table_leaves_open_cases_to_the_llm(case):
-    verdict = decide(build_counts(case["input"]))
-    assert not verdict.determined or len(verdict.allowed_keys) > 1
+    assert not decide(build_counts(case["input"])).determined
 
 
 def test_tie_counts_works_opened_from_search_first_then_the_latest_work():
@@ -232,10 +238,64 @@ def test_open_case_accepts_the_llm_judgment(output):
     assert check_output(output, OPEN, decide(OPEN)) is not None
 
 
-def test_several_matching_people_lets_the_llm_choose_among_them():
+# ---- 인물의 동점 규칙 (2026-12-14 결정, ureka-docs#206)
+
+
+def picked(result: Counts) -> tuple:
+    verdict = decide(result)
+    names = [result.candidate(key).name for key in verdict.allowed_keys]
+    return verdict.situation, verdict.action, names
+
+
+def test_the_strongest_person_wins():
+    assert picked(counts(1, people=[("김가람", 2, 0), ("이도윤", 3, 1)])) == (1, "RECOMMEND", ["이도윤"])
+
+
+def test_equal_interest_prefers_the_person_whose_works_were_opened():
     several = counts(1, people=[("김가람", 2, 0), ("이도윤", 1, 1), ("박서하", 1, 0)])
-    verdict = decide(several)
-    assert verdict.allowed_keys == {"P1", "P2"}
-    assert check_output({"situation": 1, "action": "RECOMMEND", "pick": "P2"}, several, verdict)
-    assert check_output({"situation": 1, "action": "RECOMMEND", "pick": "P3"}, several, verdict) is None
-    assert check_output({"situation": 5, "action": "NONE", "pick": None}, several, verdict) is None
+    assert picked(several) == (1, "RECOMMEND", ["이도윤"])
+
+
+def test_equal_interest_and_works_prefers_the_more_recent_click():
+    # 앞에 있는 인물이 더 최근에 눌렀다.
+    assert picked(counts(0, people=[("김가람", 2, 1), ("이도윤", 2, 1)])) == (1, "RECOMMEND", ["김가람"])
+    assert picked(counts(0, people=[("이도윤", 2, 1), ("김가람", 2, 1)])) == (1, "RECOMMEND", ["이도윤"])
+
+
+def test_people_never_clicked_and_still_tied_are_not_recommended():
+    # 누르지 않고 인물 화면에서만 연 인물끼리는 최근 순서를 알 수 없다.
+    tied = counts(4, genre_counts=[("범죄", 2), ("액션", 2)], people=[("김가람", 0, 2), ("이도윤", 0, 2)])
+    assert picked(tied) == (1, "NONE", [])
+
+
+def test_tie_break_keeps_the_situation_with_a_genre():
+    both = counts(4, genre_counts=[("스릴러", 3), ("범죄", 1)], people=[("김가람", 2, 0), ("이도윤", 2, 0)])
+    assert picked(both) == (3, "RECOMMEND", ["김가람"])
+
+
+def test_counting_takes_the_click_order_from_the_request():
+    request = DwellJudgmentRequest.model_validate(
+        {
+            "openedContents": [opened(1, "PERSON", "30")],
+            "clickedPeople": [{"personId": "20", "count": 2}, {"personId": "10", "count": 2}],
+            "searchCount": 0,
+        }
+    )
+    people = {"10": ("김가람", True), "20": ("이도윤", True), "30": ("박서하", True)}
+    result = count(request, {}, people)
+    assert {p.name: p.click_rank for p in result.people} == {"이도윤": 0, "김가람": 1, "박서하": None}
+    assert "clickRank" not in json.dumps(result.llm_input())
+
+
+# ---- 규칙 목록
+
+
+def test_every_rule_has_an_eval_case():
+    # 규칙을 더하면 그 규칙이 처음으로 맞는 평가 예시도 더한다.
+    from app.table import RULES, Facts
+
+    first = []
+    for case in CASES["tableClear"] + CASES["tableOpen"]:
+        facts = Facts.of(build_counts(case["input"]))
+        first.append(next((rule.name for rule in RULES if rule.applies(facts)), None))
+    assert {rule.name for rule in RULES} <= set(first)
