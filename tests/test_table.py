@@ -285,3 +285,17 @@ def test_counting_takes_the_click_order_from_the_request():
     result = count(request, {}, people)
     assert {p.name: p.click_rank for p in result.people} == {"이도윤": 0, "김가람": 1, "박서하": None}
     assert "clickRank" not in json.dumps(result.llm_input())
+
+
+# ---- 규칙 목록
+
+
+def test_every_rule_has_an_eval_case():
+    # 규칙을 더하면 그 규칙이 처음으로 맞는 평가 예시도 더한다.
+    from app.table import RULES, Facts
+
+    first = []
+    for case in CASES["tableClear"] + CASES["tableOpen"]:
+        facts = Facts.of(build_counts(case["input"]))
+        first.append(next((rule.name for rule in RULES if rule.applies(facts)), None))
+    assert {rule.name for rule in RULES} <= set(first)
