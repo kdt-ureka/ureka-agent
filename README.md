@@ -29,6 +29,7 @@ Ureka 체류시간 Agent의 판단 서비스다 (Python 3.12, FastAPI, 포트 80
 7. 표가 답을 하나로 정하지 못했을 때만 Gemini를 한 번 부른다. 입력은 센 값이고, 출력은 상황 번호·행동·후보의 번호다
 8. 출력을 검사한다. 표가 분명히 답하는 경우에는 표와 같아야 한다
 9. 키워드 글자는 코드가 후보의 번호로 찾아서 붙인다
+10. 추천하기이면 다른 관심사 버튼의 후보를 코드로 정해 `alternatives`에 최대 2개까지 담는다 (`app/alternatives.py`). `ALTERNATIVES_ENABLED=true`일 때만 담고, 후보가 없으면 필드를 생략한다
 
 유효한 요청인데 판단을 마치지 못하면 200과 `action: NONE`을 돌려주고 이유를 `reasonCode`에 담는다.
 
@@ -54,13 +55,14 @@ Ureka 체류시간 Agent의 판단 서비스다 (Python 3.12, FastAPI, 포트 80
 | `CONTENT_BASE_URL` | `http://content:8080` | content 주소 |
 | `AGENT_ENABLED` | `false` | 중단 스위치. 꺼 둔 채로 배포하고, 확인한 뒤 켠다 |
 | `MOCK_MODE` | `true` | 켜져 있으면 content와 Gemini를 부르지 않고 정해진 응답을 준다 |
+| `ALTERNATIVES_ENABLED` | `false` | 다른 관심사 버튼의 후보(`alternatives`)를 응답에 담는다. 이 필드를 받는 chat이 배포되고 프런트가 준비된 뒤에 켠다. 먼저 켜면 chat이 추천을 모두 `NONE`으로 처리한다 |
 | `GENERATION_MODEL` | `gemini-3.1-flash-lite` | 판단에 쓰는 모델 |
 | `MAX_ATTEMPTS` | `3` (1~4) | Gemini 시도 횟수. 내부 마감 안에서만 다시 부른다 |
 | `JUDGE_TIMEOUT_SECONDS` | `4.5` | 판단 한 번의 내부 마감. chat은 5초를 기다린다 |
 | `GEMINI_DAILY_CALL_LIMIT` | `200` | 파드 하나가 하루(KST)에 부를 수 있는 Gemini 호출의 총 상한 |
 | `API_DOCS_ENABLED` | `false` | Swagger 화면 |
 
-`MOCK_MODE=true`의 응답: 누른 인물이 있으면 그 인물로 추천(이름은 "모의 인물"), 없고 연 작품이 3편 이상이면 장르 "스릴러"로 추천, 그 밖에는 개입하지 않기다.
+`MOCK_MODE=true`의 응답: 누른 인물이 있으면 그 인물로 추천(이름은 "모의 인물"), 없고 연 작품이 3편 이상이면 장르 "스릴러"로 추천, 그 밖에는 개입하지 않기다. `ALTERNATIVES_ENABLED=true`이면 인물로 추천할 때 다른 관심사 후보로 장르 "스릴러"를 함께 준다.
 
 ## 실행과 검사
 

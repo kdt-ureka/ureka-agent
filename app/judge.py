@@ -14,7 +14,7 @@ import time
 
 from fastapi import FastAPI
 
-from app import content, counting, mock, table
+from app import alternatives, content, counting, mock, table
 from app.config import Settings
 from app.counting import Counts, PersonCount
 from app.genai import GenAIError, generate_json
@@ -41,10 +41,19 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
     model_version = mock.MOCK_MODEL_VERSION if settings.mock_mode else settings.generation_model
     trace: dict = {}
 
-    def respond(action: str, reason: str, keyword: dict | None = None, execution: dict | None = None) -> dict:
+    def respond(
+        action: str,
+        reason: str,
+        keyword: dict | None = None,
+        execution: dict | None = None,
+        others: list[dict] | None = None,
+    ) -> dict:
         body: dict = {"action": action}
         if keyword is not None:
             body["keyword"] = keyword
+        # 후보가 없으면 빈 배열이 아니라 필드를 생략한다(계약).
+        if settings.alternatives_enabled and others:
+            body["alternatives"] = others
         body["reasonCode"] = reason
         body["metadata"] = {"promptVersion": PROMPT_VERSION, "modelVersion": model_version}
         if execution is not None:
@@ -59,6 +68,7 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
                     "action": action,
                     "reasonCode": reason,
                     "keywordType": keyword["type"] if keyword else None,
+                    "alternativeTypes": [item["type"] for item in body.get("alternatives", [])],
                     "promptVersion": PROMPT_VERSION,
                     "modelVersion": model_version,
                     "totalMs": round((time.monotonic() - started) * 1000),
@@ -75,7 +85,7 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
 
     if settings.mock_mode:
         mocked = mock.judge(request)
-        return respond(mocked["action"], "JUDGED", mocked.get("keyword"))
+        return respond(mocked["action"], "JUDGED", mocked.get("keyword"), others=mocked.get("alternatives"))
 
     opened = counting.recent_opened(request)
     try:
@@ -91,6 +101,11 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
         return respond("NONE", "CONTENT_FAILED")
 
     counts = counting.count(request, genre_names, people)
+
+    def recommend(key: str, execution: dict | None = None) -> dict:
+        others = [keyword_of(counts, other) for other in alternatives.choose(counts, key)]
+        return respond("RECOMMEND", "JUDGED", keyword_of(counts, key), execution, others)
+
     verdict = table.decide(counts)
     trace.update(
         openedCount=counts.opened_count,
@@ -107,7 +122,7 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
         if verdict.action == "NONE":
             return respond("NONE", "JUDGED")
         (key,) = verdict.allowed_keys
-        return respond("RECOMMEND", "JUDGED", keyword_of(counts, key))
+        return recommend(key)
 
     try:
         output, execution = await generate_json(
@@ -129,4 +144,4 @@ async def judge(app: FastAPI, settings: Settings, request: DwellJudgmentRequest,
     if judgment.action == "NONE":
         return respond("NONE", "JUDGED", execution=execution)
 
-    return respond("RECOMMEND", "JUDGED", keyword_of(counts, judgment.pick), execution)
+    return recommend(judgment.pick, execution)
