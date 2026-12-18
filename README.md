@@ -90,7 +90,7 @@ pip-compile --constraint=requirements.txt --extra=dev --generate-hashes --output
 
 - 프롬프트는 `app/prompts/`에 버전별 파일로 둔다. 지금은 `dwell-act-v0.5`다(표가 정하지 않은 경우만 다룬다). 버전의 기록은 `app/prompts/README.md`에 있다. 본문을 고치면 새 버전 파일을 만든다.
 - 합성 평가 예시와 실행 방법은 `eval/README.md`에 있다.
-- Langfuse는 로컬과 평가에서만 쓴다. 서버 이미지에는 넣지 않는다.
+- Langfuse는 아직 붙이지 않았다. 프롬프트 버전끼리는 `eval/results/`의 결과 파일과 `python -m eval.compare`로 비교한다. 서버 이미지에는 Langfuse를 넣지 않는다.
 
 ## 임시 규칙
 
